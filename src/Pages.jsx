@@ -9,13 +9,15 @@ import { ProgressPanel } from "./components/Shell.jsx";
 
 // Reads system state through the main process (reg/fs, no PowerShell) once on mount and again whenever refresh() is called.
 function useStatus(features = false) {
-  const [status, setStatus] = useState({});
+  const [status, setStatus] = useState(() => window.__openWinPatcherStatus || {});
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      setStatus(await window.api.getStatus({ features }));
+      const next = await window.api.getStatus({ features });
+      window.__openWinPatcherStatus = next;
+      setStatus(next);
     } catch {
       setStatus({});
     }

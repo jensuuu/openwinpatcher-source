@@ -278,7 +278,44 @@ fn system_info(app: tauri::AppHandle) -> serde_json::Value {
 
 #[tauri::command]
 fn get_status(_features: Option<bool>) -> serde_json::Value {
-    serde_json::json!({})
+    let script = r#"
+function eq($path,$name,$value) { try { return ((Get-ItemPropertyValue -Path $path -Name $name -ErrorAction Stop) -eq $value) } catch { return $false } }
+$o=[ordered]@{}
+$p=Get-MpPreference -ErrorAction SilentlyContinue
+$o['defenderDevDrive']=([string]$p.PerformanceModeStatus -match 'Enabled|1')
+$o['defenderCloud']=([int]$p.MAPSReporting -eq 2)
+$o['defenderSamples']=([int]$p.SubmitSamplesConsent -eq 1 -or [int]$p.SubmitSamplesConsent -eq 3)
+$o['dark']=((eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize' 'AppsUseLightTheme' 0) -and (eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize' 'SystemUsesLightTheme' 0))
+$o['ext']=eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Explorer/Advanced' 'HideFileExt' 0
+$o['hidden']=eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Explorer/Advanced' 'Hidden' 1
+$o['classic']=Test-Path 'HKCU:/Software/Classes/CLSID/{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}/InprocServer32'
+$o['search']=eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Search' 'SearchboxTaskbarMode' 0
+$o['taskview']=eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Explorer/Advanced' 'ShowTaskViewButton' 0
+$o['widgetbtn']=eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Explorer/Advanced' 'TaskbarDa' 0
+$o['left']=eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Explorer/Advanced' 'TaskbarAl' 0
+$o['thispc']=eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Explorer/Advanced' 'LaunchTo' 1
+$o['mouseaccel']=eq 'HKCU:/Control Panel/Mouse' 'MouseSpeed' '0'
+$o['sticky']=eq 'HKCU:/Control Panel/Accessibility/StickyKeys' 'Flags' '506'
+$o['numlock']=eq 'Registry::HKEY_USERS/.DEFAULT/Control Panel/Keyboard' 'InitialKeyboardIndicators' '2'
+$o['telemetry']=eq 'HKLM:/SOFTWARE/Policies/Microsoft/Windows/DataCollection' 'AllowTelemetry' 0
+$o['consumer']=eq 'HKLM:/SOFTWARE/Policies/Microsoft/Windows/CloudContent' 'DisableWindowsConsumerFeatures' 1
+$o['widgets']=eq 'HKLM:/SOFTWARE/Policies/Microsoft/Dsh' 'AllowNewsAndInterests' 0
+$o['chat']=eq 'HKLM:/SOFTWARE/Policies/Microsoft/Windows/Windows Chat' 'ChatIcon' 3
+$o['copilot']=((eq 'HKLM:/SOFTWARE/Policies/Microsoft/Windows/WindowsCopilot' 'TurnOffWindowsCopilot' 1) -or (eq 'HKCU:/Software/Policies/Microsoft/Windows/WindowsCopilot' 'TurnOffWindowsCopilot' 1))
+$o['gamedvr']=((eq 'HKCU:/System/GameConfigStore' 'GameDVR_Enabled' 0) -and (eq 'HKCU:/Software/Microsoft/Windows/CurrentVersion/GameDVR' 'AppCaptureEnabled' 0))
+$o['hibernate']=(-not (Test-Path "$env:SystemDrive\hiberfil.sys"))
+$o['noreboot']=eq 'HKLM:/SOFTWARE/Policies/Microsoft/Windows/WindowsUpdate/AU' 'NoAutoRebootWithLoggedOnUsers' 1
+$o['nodrivers']=eq 'HKLM:/SOFTWARE/Policies/Microsoft/Windows/WindowsUpdate' 'ExcludeWUDriversInQualityUpdate' 1
+foreach($f in @('NetFx3','Microsoft-Hyper-V-All','Microsoft-Windows-Subsystem-Linux','VirtualMachinePlatform','Containers-DisposableClientVM','TelnetClient','ServicesForNFS-ClientOnly')) { try { $o[$f]=((Get-WindowsOptionalFeature -Online -FeatureName $f -ErrorAction Stop).State -eq 'Enabled') } catch { $o[$f]=$false } }
+[pscustomobject]$o|ConvertTo-Json -Compress
+"#;
+    let output = powershell(script);
+    let json_line = output.out.lines().rev().find(|line| line.trim_start().starts_with('{')).unwrap_or("");
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(json_line) {
+        value
+    } else {
+        serde_json::json!({})
+    }
 }
 
 #[tauri::command]

@@ -337,6 +337,15 @@ const MOUSE = "HKCU:/Control Panel/Mouse";
 const STICKY = "HKCU:/Control Panel/Accessibility/StickyKeys";
 const KBD = "Registry::HKEY_USERS/.DEFAULT/Control Panel/Keyboard";
 export const PREFS = [
+  { id: "defender-devdrive", name: "Dev Drive protection",
+    on: "if(Get-Command Set-MpPreference -ErrorAction SilentlyContinue){Set-MpPreference -PerformanceModeStatus Enabled;Write-Output 'Dev Drive protection enabled.'}",
+    off: "if(Get-Command Set-MpPreference -ErrorAction SilentlyContinue){Set-MpPreference -PerformanceModeStatus Disabled;Write-Output 'Dev Drive protection disabled.'}" },
+  { id: "defender-cloud", name: "Cloud-delivered protection",
+    on: "if(Get-Command Set-MpPreference -ErrorAction SilentlyContinue){Set-MpPreference -MAPSReporting Advanced;Write-Output 'Cloud-delivered protection enabled.'}",
+    off: "if(Get-Command Set-MpPreference -ErrorAction SilentlyContinue){Set-MpPreference -MAPSReporting Disabled;Write-Output 'Cloud-delivered protection disabled.'}" },
+  { id: "defender-samples", name: "Automatic sample submission",
+    on: "if(Get-Command Set-MpPreference -ErrorAction SilentlyContinue){Set-MpPreference -SubmitSamplesConsent SendSafeSamples;Write-Output 'Automatic sample submission enabled.'}",
+    off: "if(Get-Command Set-MpPreference -ErrorAction SilentlyContinue){Set-MpPreference -SubmitSamplesConsent NeverSend;Write-Output 'Automatic sample submission disabled.'}" },
   { id: "dark", name: "Dark Theme for Windows",
     on: set(PERS, "AppsUseLightTheme", 0) + set(PERS, "SystemUsesLightTheme", 0),
     off: set(PERS, "AppsUseLightTheme", 1) + set(PERS, "SystemUsesLightTheme", 1) },

@@ -836,6 +836,11 @@ export default function App() {
       }
 
       await refreshPm();
+      try {
+        window.__openWinPatcherStatus = await window.api?.getStatus?.({ features: true });
+      } catch {
+        /* Tweak status is optional during startup. The Tweaks page retries. */
+      }
     };
 
     load();

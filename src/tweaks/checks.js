@@ -1,4 +1,4 @@
-// Declarative "is it applied?" checks. Pure data: evaluated by status.js in the Electron main process
+﻿// Declarative "is it applied?" checks. Pure data: evaluated by status.js in the Electron main process
 // with reg.exe / fs / schtasks / powercfg. No PowerShell is involved.
 import { BLOAT_PRESETS, TELE_TASKS, ACT_KEYS } from "./tweaks.js";
 

@@ -1,4 +1,4 @@
-import React, { memo } from "react";
+﻿import React, { memo } from "react";
 import { Package, Wrench, Settings, Bug, RefreshCw, Minus, Square, X, Check } from "lucide-react";
 import { cx } from "./ui.jsx";
 import logo from "../assets/logo.svg";
@@ -15,6 +15,7 @@ const hue = (s) => [...s].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
 const clamp = (n) => Math.min(100, Math.max(0, n));
 
 export function TitleBar({ title, api }) {
+  if (window.__TAURI_INTERNALS__) return null;
   const btn = "grid w-[46px] place-items-center text-muted transition hover:bg-white/8 hover:text-text";
   return (
     <header className="app-drag flex h-8 items-center justify-between bg-chrome pl-3.5">

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenWinPatcher",
+  "version": "2.0.0",
+  "identifier": "dev.openwinpatcher.desktop",
+  "build": { "beforeDevCommand": "yarn tauri:dev:web", "beforeBuildCommand": "yarn tauri:build:web", "frontendDist": "../dist", "devUrl": "http://127.0.0.1:5173" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "OpenWinPatcher", "width": 1280, "height": 780, "minWidth": 980, "minHeight": 620, "decorations": true, "resizable": true, "transparent": false }]
+  },
+  "bundle": { "active": true, "targets": ["nsis", "msi"], "icon": ["../build/icon.ico"] }
+}

@@ -1,4 +1,4 @@
-// Runs in the Electron MAIN process. Reads real system state with reg.exe, fs, schtasks, powercfg and dism.
+﻿// Runs in the Electron MAIN process. Reads real system state with reg.exe, fs, schtasks, powercfg and dism.
 // Nothing here goes through PowerShell, so nothing shows up in the output terminal.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

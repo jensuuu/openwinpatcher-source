@@ -1,4 +1,4 @@
-import React, {
+﻿import React, {
   useCallback,
   useEffect,
   useMemo,
@@ -33,7 +33,9 @@ import {
  * API
  * ========================================================= */
 
-const api = window.api ?? {
+const unavailable = () => Promise.reject(new Error("Tauri bridge is unavailable. Restart the native executable."));
+
+const fallbackApi = {
   min() {},
   max() {},
   close() {},
@@ -42,23 +44,19 @@ const api = window.api ?? {
     return undefined;
   },
 
-  ps: async () => ({
-    code: 0,
-  }),
-
-  install: async () => [],
-
-  upgradeAll: async () => true,
-
-  installed: async () => [],
-
-  chocoCheck: async () => false,
-
-  pmStatus: async () => ({
-    winget: false,
-    choco: false,
-  }),
+  ps: unavailable,
+  install: unavailable,
+  upgradeAll: unavailable,
+  installed: unavailable,
+  chocoCheck: unavailable,
+  pmStatus: unavailable,
 };
+
+const api = new Proxy({}, {
+  get(_target, key) {
+    return window.api?.[key] ?? fallbackApi[key] ?? unavailable;
+  },
+});
 
 /* =========================================================
  * PACKAGE MANAGERS
@@ -312,6 +310,9 @@ export default function App() {
   const [tab, setTab] =
     useState("install");
 
+  const [terminalLines, setTerminalLines] = useState([]);
+  const [terminalOpen, setTerminalOpen] = useState(true);
+
   const searchRef =
     useRef(null);
 
@@ -429,12 +430,15 @@ export default function App() {
 
   const appendLog = useCallback(
     (...lines) => {
-      api.termAppend?.(lines);
+      const nextLines = lines.flatMap((line) => String(line ?? "").split(/\r?\n/));
+      setTerminalLines((current) => [...current, ...nextLines].slice(-800));
+      api.termAppend?.(nextLines);
     },
     []
   );
 
   const clearLog = useCallback(() => {
+    setTerminalLines([]);
     api.termClear?.();
   }, []);
 
@@ -561,6 +565,10 @@ export default function App() {
       try {
         const result =
           await api.ps(script);
+
+        if (result?.out) {
+          appendLog(result.out);
+        }
 
         if (
           !successfulPsResult(result)
@@ -828,7 +836,6 @@ export default function App() {
       }
 
       await refreshPm();
-      await refreshInstalled();
     };
 
     load();
@@ -837,7 +844,6 @@ export default function App() {
       mounted = false;
     };
   }, [
-    refreshInstalled,
     refreshPm,
   ]);
 
@@ -2512,6 +2518,26 @@ export default function App() {
           </Main>
         )}
       </div>
+
+      <section
+        className="flex-none border-t border-line bg-chrome"
+        aria-label="PowerShell output"
+      >
+        <button
+          className="flex h-8 w-full items-center justify-between px-4 text-left text-xs font-medium text-muted hover:bg-white/5 hover:text-text"
+          onClick={() => setTerminalOpen((open) => !open)}
+        >
+          <span>PowerShell output · {terminalLines.length} lines</span>
+          <span>{terminalOpen ? "Hide" : "Show"}</span>
+        </button>
+        {terminalOpen && (
+          <pre className="h-36 overflow-auto border-t border-line px-4 py-2 font-mono text-[11px] leading-relaxed text-accent/90">
+            {terminalLines.length
+              ? terminalLines.join("\n")
+              : "Ready. Run an action to see verbose output."}
+          </pre>
+        )}
+      </section>
     </div>
   );
 }

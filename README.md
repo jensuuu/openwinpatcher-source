@@ -46,23 +46,26 @@ Forks made in good faith, for learning or to contribute back, are welcome as lon
 
 ## Run from source
 
-    npm install
-    npm run dev
+    yarn install
+    yarn dev
 
 Run your terminal as administrator, or tweaks will fail.
 
 ## Build installers (Windows)
 
-Packaging is done by [electron-builder](https://www.electron.build/) and configured in `electron-builder.yml`.
+The current desktop target is Tauri 2. Install Rust and the Tauri Windows prerequisites, then build the React assets and native installer:
 
-    npm run build            # NSIS installer (.exe) + MSI (.msi)
-    npm run build:nsis       # NSIS installer only
-    npm run build:msi        # MSI only
-    npm run build:portable   # single-file portable .exe
-    npm run build:all        # NSIS + MSI + portable
-    npm run pack             # unpacked folder, quick smoke test
+    yarn install
+    yarn tauri:build
 
-Output goes to `release/<version>/`. MSI builds must run on Windows (electron-builder downloads the WiX toolset automatically). All builds ask for administrator rights.
+The Rust backend owns PowerShell execution, package-manager detection, native window controls, and the Win11 Creator DISM workflow.
+
+Packaging is done by Tauri and configured in `src-tauri/tauri.conf.json`.
+
+    yarn build               # Tauri NSIS installer (.exe) + MSI (.msi)
+    yarn tauri:dev           # run the native desktop app
+
+Output goes to `src-tauri/target/release/bundle/`. Builds must run on Windows with the Rust MSVC toolchain and C++ linker installed.
 
 The UI is styled with [Tailwind CSS v4](https://tailwindcss.com/). Design tokens (colors, animations) live in the `@theme` block of `src/styles.css`.
 

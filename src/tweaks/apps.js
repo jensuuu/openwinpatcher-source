@@ -1,4 +1,4 @@
-// Format per line: Name|Winget.Id|f|chocolatey-id
+﻿// Format per line: Name|Winget.Id|f|chocolatey-id
 // f = FOSS (leave empty if not). chocolatey-id is optional; without it the app is WinGet-only.
 const raw = {
   Browsers: `Brave|Brave.Brave|f|brave

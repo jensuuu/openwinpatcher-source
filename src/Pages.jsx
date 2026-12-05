@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+﻿import React, { useCallback, useEffect, useState } from "react";
 import { TWEAKS, FEATURES, PREFS, FIXES, PANELS, UPDATES } from "./tweaks/tweaks.js";
 import {
   Btn, Checkbox, Grid, H1, H2, List, Note, Row, RowText, Scroll, Switch, Tile, Toolbar,
@@ -170,6 +170,57 @@ function Switches({ run, status, refresh }) {
   );
 }
 
+const MANUAL_SERVICES = [
+  ["SysMain", "SysMain / Superfetch"],
+  ["DiagTrack", "Connected User Experiences and Telemetry"],
+  ["MapsBroker", "Downloaded Maps Manager"],
+  ["Fax", "Fax service"],
+  ["WerSvc", "Windows Error Reporting"],
+  ["XblAuthManager", "Xbox Live Auth Manager"],
+  ["XblGameSave", "Xbox Live Game Save"],
+  ["XboxNetApiSvc", "Xbox Live Networking Service"],
+];
+
+function ServiceStartup({ run }) {
+  const [selected, setSelected] = useState(new Set());
+
+  const toggle = (name) => setSelected((current) => {
+    const next = new Set(current);
+    next.has(name) ? next.delete(name) : next.add(name);
+    return next;
+  });
+
+  const apply = (startupType, label) => {
+    if (!selected.size) return;
+    const names = [...selected].map((name) => `'${name}'`).join(",");
+    run(
+      `$names=@(${names});foreach($name in $names){Set-Service -Name $name -StartupType ${startupType} -ErrorAction SilentlyContinue;Write-Output "$name -> ${startupType}"}`,
+      label,
+    );
+  };
+
+  return (
+    <div className="max-w-[780px]">
+      <div className="mb-3 rounded-lg border border-warning/30 bg-warning/5 px-3.5 py-2.5 text-[13px] text-muted">
+        <b className="text-warning-strong">Administrator rights required.</b> Only change services you understand. Some services may be restored automatically by Windows or required by hardware and applications.
+      </div>
+      <List>
+        {MANUAL_SERVICES.map(([name, label]) => (
+          <Row key={name}>
+            <Checkbox checked={selected.has(name)} onChange={() => toggle(name)} />
+            <RowText title={label} desc={name} />
+          </Row>
+        ))}
+      </List>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <Btn disabled={!selected.size} onClick={() => apply("Manual", "Set services to Manual")}>Set selected to Manual</Btn>
+        <Btn disabled={!selected.size} onClick={() => apply("Automatic", "Restore services to Automatic")}>Restore Automatic</Btn>
+        <span className="text-xs text-muted">{selected.size ? `${selected.size} selected` : "Nothing selected"}</span>
+      </div>
+    </div>
+  );
+}
+
 export function Config({ run }) {
   const { status, refresh } = useStatus(true); // true = also check Windows features
 
@@ -181,6 +232,9 @@ export function Config({ run }) {
 
       <H2>Customize Preferences</H2>
       <Switches run={run} status={status} refresh={refresh} />
+
+      <H2>Service startup</H2>
+      <ServiceStartup run={run} />
 
       <H2>Fixes</H2>
       <Grid>

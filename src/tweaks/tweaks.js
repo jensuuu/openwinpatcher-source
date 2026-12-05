@@ -1,4 +1,4 @@
-// All scripts run in PowerShell (admin). Forward slashes are valid in registry paths.
+﻿// All scripts run in PowerShell (admin). Forward slashes are valid in registry paths.
 // Flags used by the UI:  rec = part of the "Recommended" preset,  danger = show a warning,  reboot = needs restart/sign-out.
 
 // ---------- helpers ----------
@@ -24,6 +24,79 @@ const svcOn = (mode, ...names) =>
   names.map((s) => `Set-Service '${s}' -StartupType ${mode} -ErrorAction SilentlyContinue;Start-Service '${s}' -ErrorAction SilentlyContinue;`).join("");
 const tasks = (list, enable) =>
   list.map((t) => `schtasks /Change /TN '${t}' /${enable ? "ENABLE" : "DISABLE"} 2>$null|Out-Null;`).join("");
+
+
+const WINUTIL_SERVICE_RULES = [
+  // Existing rules
+  ["CscService", "Disabled", "Manual"],
+  ["DiagTrack", "Disabled", "Automatic"],
+  ["MapsBroker", "Manual", "Automatic"],
+  ["StorSvc", "Manual", "Automatic"],
+  ["SharedAccess", "Disabled", "Automatic"],
+
+  // Diagnostics and telemetry
+  ["diagnosticshub.standardcollector.service", "Manual", "Manual"],
+  ["WerSvc", "Manual", "Automatic"],
+  ["PcaSvc", "Manual", "Automatic"],
+
+  // Xbox services (Xbox features not required)
+  ["XblAuthManager", "Manual", "Automatic"],
+  ["XblGameSave", "Manual", "Automatic"],
+  ["XboxNetApiSvc", "Manual", "Automatic"],
+  ["XboxGipSvc", "Manual", "Automatic"],
+
+  // Location and maps
+  ["lfsvc", "Manual", "Manual"],
+  ["MapsBroker", "Manual", "Automatic"],
+
+  // Printing (only if rarely used)
+  ["Spooler", "Manual", "Automatic"],
+
+  // Bluetooth (keep Manual)
+  ["bthserv", "Manual", "Automatic"],
+
+  // Remote access (only if unused)
+  ["RemoteRegistry", "Disabled", "Manual"],
+  ["RemoteAccess", "Manual", "Manual"],
+
+  // Windows optional features
+  ["WMPNetworkSvc", "Manual", "Manual"],
+  ["WSearch", "Manual", "Automatic"],
+  ["RetailDemo", "Disabled", "Manual"],
+
+  // Touch keyboard and handwriting
+  ["TabletInputService", "Manual", "Automatic"],
+
+  // Download and delivery optimization
+  ["DoSvc", "Manual", "Automatic"],
+
+  // Error reporting
+  ["WerSvc", "Manual", "Automatic"],
+
+  // Connected devices
+  ["CDPSvc", "Manual", "Automatic"],
+  ["CDPUserSvc", "Manual", "Automatic"],
+
+  // Smart card (optional)
+  ["SCardSvr", "Manual", "Manual"],
+  ["ScDeviceEnum", "Manual", "Manual"],
+
+  // Fax (optional)
+  ["Fax", "Disabled", "Manual"],
+
+  // Windows Insider
+  ["wisvc", "Manual", "Manual"],
+
+  // Geolocation
+  ["NaturalAuthentication", "Manual", "Manual"],
+];
+
+const winUtilServiceScript = (undo = false) => {
+  const rows = WINUTIL_SERVICE_RULES
+    .map(([name, target, original]) => `@{Name='${name}';Target='${target}';Original='${original}'}`)
+    .join(",");
+  return `$rules=@(${rows});foreach($rule in $rules){try{$service=Get-Service -Name $rule.Name -ErrorAction Stop;$expected=${undo ? "$rule.Target" : "$rule.Original"};$next=${undo ? "$rule.Original" : "$rule.Target"};if([string]$service.StartType -eq [string]$expected){Set-Service -Name $rule.Name -StartupType $next -ErrorAction Stop;Write-Output "$($rule.Name): $expected -> $next"}else{Write-Output "$($rule.Name): skipped (current $($service.StartType), expected $expected)"}}catch{Write-Output "$($rule.Name): unavailable or failed - $($_.Exception.Message)"}}`;
+};
 
 // ---------- app debloat ----------
 // Removes the app for all users AND de-provisions it so new accounts / feature updates don't bring it back.
@@ -164,6 +237,9 @@ export const TWEAKS = [
     apply: `Enable-ComputerRestore -Drive "$env:SystemDrive\\";` +
       set("HKLM:/SOFTWARE/Microsoft/Windows NT/CurrentVersion/SystemRestore", "SystemRestorePointCreationFrequency", 0) +
       "Checkpoint-Computer -Description 'Open Windows Patcher' -RestorePointType MODIFY_SETTINGS" },
+  { id: "winutil-services", cat: "Essential", name: "Services - Set to Manual", rec: true,
+    desc: "The known service tweak with guarded apply and undo behavior.",
+    apply: winUtilServiceScript(), undo: winUtilServiceScript(true) },
 
   // --- Privacy ---
   { id: "telemetry", cat: "Privacy", name: "Disable Telemetry", rec: true, desc: "Policy off + stops the DiagTrack and dmwappush services.",

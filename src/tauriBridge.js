@@ -1,0 +1,30 @@
+// Tauri v2 command adapter. The invoke function is resolved lazily because
+// the runtime bridge can be injected after the frontend module is evaluated.
+const invoke = (command, args) => {
+  const fn = window.__TAURI_INTERNALS__?.invoke;
+  return fn
+    ? fn(command, args)
+    : Promise.reject(new Error("Tauri bridge is unavailable. Restart the native executable."));
+};
+
+export function installTauriBridge() {
+  if (window.api) return;
+
+  window.api = {
+    min: () => invoke("window_minimize"),
+    max: () => invoke("window_toggle_maximize"),
+    close: () => invoke("window_close"),
+    ps: (script) => invoke("run_powershell", { script }),
+    pmStatus: () => invoke("package_manager_status"),
+    chocoCheck: () => invoke("chocolatey_check"),
+    installed: (apps) => invoke("installed_apps", { apps }),
+    install: (list, manager) => invoke("install_apps", { list, manager }),
+    upgradeAll: (manager) => invoke("upgrade_all", { manager }),
+    sysInfo: () => invoke("system_info"),
+    getStatus: (args) => invoke("get_status", args),
+    onProgress: () => () => {},
+    termAppend: () => {},
+    termClear: () => {},
+    win11Create: (args) => invoke("win11_create", args),
+  };
+}

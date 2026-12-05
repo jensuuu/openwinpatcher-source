@@ -269,10 +269,54 @@ const CREATOR_OPTIONS = [
   ["bypassRequirements", "Bypass Windows 11 requirements", "Adds LabConfig bypass entries for TPM, Secure Boot, RAM, CPU and storage checks."],
 ];
 
+const WINDOWS_11_ISO_URL = "https://software.download.prss.microsoft.com/dbazure/Windows11_Client_x64_en-us_26300_9457.iso?t=96f7640a-abff-4438-98a1-1f0cc6db5680&P1=1796595360&P2=602&P3=2&P4=WVpLgQ4%2F5zbdE3vlR8E1qAJgp3sP061yVW2%2FNQnuZiT9Z367o%2FDfTHU5yIic3P9DGKvwyLv65l5BteAaafU0Ua7t6%2Bu8JaLXoir7oa1zh4LbLw07hR2fY6XAUGHA5pmbA153Ri%2BILrT1Wy8a3wErQgQyQs9F9Q96qSocOfz75Upd2F1rcBlvUsvlhY83Q%2B2iNVZq5ezkvRT7GTX3bzq5HW86XtCFcY%2FhSfhCybwMB%2F5V7Xt0X5oEHA8LMYF1ULw3bTDQGKKLcBO6n5qRqHYmNG1VkUOBSs4Aoz8PP004t8dEzCToFkyrKCqRFvZKwk8s5cjI2W%2Brbw9iRZQkv40NTg%3D%3D";
+const ISO_EDITIONS = ["Home", "Pro", "Enterprise"];
+
+export function IsoDownloads() {
+  const [edition, setEdition] = useState(() => localStorage.getItem("openwinpatcher.isoEdition") || "Pro");
+  const [running, setRunning] = useState(false);
+  const [status, setStatus] = useState("Ready to download");
+
+  const download = async () => {
+    setRunning(true);
+    localStorage.setItem("openwinpatcher.isoEdition", edition);
+    setStatus(`Downloading Windows 11 ${edition} ISO to Desktop…`);
+    try {
+      const result = await window.api.downloadIso({ url: WINDOWS_11_ISO_URL, edition });
+      setStatus(result?.code === 0 ? (result.message || "ISO download completed.") : (result?.out || "ISO download failed."));
+    } catch (error) {
+      setStatus(error?.message || String(error));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <Scroll>
+      <H1 aside="Official Microsoft media">ISO Downloads</H1>
+      <Note>Download the official Windows 11 x64 English ISO, then open Win11 Creator to debloat and customize it. The edition selection is remembered for the creator.</Note>
+      <div className="max-w-[780px] rounded-xl border border-line bg-panel p-5">
+        <h2 className="font-display text-xl font-semibold">Windows 11 x64 English</h2>
+        <p className="mt-1 text-sm text-muted">Choose the edition to pin during setup.</p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <label className="text-sm text-muted" htmlFor="iso-edition">Edition</label>
+          <select id="iso-edition" className="h-9 rounded-lg border border-line-2 bg-panel-2 px-3 text-text" value={edition} onChange={(event) => setEdition(event.target.value)} disabled={running}>
+            {ISO_EDITIONS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <Btn variant="primary" disabled={running} onClick={download}>{running ? "Downloading…" : `Download ${edition} ISO`}</Btn>
+        </div>
+        <p className="mt-4 break-all text-xs text-faint">Source: Microsoft software.download.prss.microsoft.com</p>
+        <p className="mt-2 text-sm text-muted">{status}</p>
+      </div>
+    </Scroll>
+  );
+}
+
 export function Win11Creator() {
   const [sourceIso, setSourceIso] = useState("");
   const [outputIso, setOutputIso] = useState("");
   const [workDir, setWorkDir] = useState("");
+  const [edition, setEdition] = useState(() => localStorage.getItem("openwinpatcher.isoEdition") || "Pro");
   const [status, setStatus] = useState("Ready");
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -318,6 +362,7 @@ export function Win11Creator() {
         sourceIso,
         outputIso,
         workDir,
+        edition,
         preset: "winutil",
         ...options,
       });
@@ -360,6 +405,14 @@ export function Win11Creator() {
           <span>Working directory: {workDir || "Detecting Desktop…"}</span>
           <span>Output ISO: {outputIso || "Detecting Desktop…"}</span>
         </div>
+      </div>
+      <div className="mt-3 max-w-[780px] rounded-xl border border-line bg-panel p-4">
+        <label className="flex items-center gap-3 text-sm text-muted" htmlFor="creator-edition">
+          Setup edition
+          <select id="creator-edition" className="h-9 rounded-lg border border-line-2 bg-panel-2 px-3 text-text" value={edition} onChange={(event) => { setEdition(event.target.value); localStorage.setItem("openwinpatcher.isoEdition", event.target.value); }} disabled={running}>
+            {ISO_EDITIONS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </label>
       </div>
       <H2>2. Offline tweaks</H2>
       <div className="grid max-w-[780px] gap-2">

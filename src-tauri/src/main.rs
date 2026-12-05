@@ -27,6 +27,8 @@ struct CreatorRequest {
     source_iso: String,
     output_iso: String,
     work_dir: String,
+    #[serde(default = "default_edition")]
+    edition: String,
     #[serde(default)]
     remove_bloat: bool,
     #[serde(default)]
@@ -39,6 +41,14 @@ struct CreatorRequest {
     local_account: bool,
     #[serde(default)]
     bypass_requirements: bool,
+}
+
+fn default_edition() -> String { "Pro".into() }
+
+#[derive(Debug, Deserialize)]
+struct DownloadRequest {
+    url: String,
+    edition: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -374,10 +384,34 @@ fn pick_iso() -> Result<String, String> {
 }
 
 #[tauri::command]
+fn download_iso(app: AppHandle, request: DownloadRequest) -> ResultPayload {
+    let edition = match request.edition.as_str() {
+        "Home" | "Pro" | "Enterprise" => request.edition,
+        _ => return ResultPayload { code: 1, out: "Edition must be Home, Pro, or Enterprise.".into(), message: "Invalid edition".into() },
+    };
+    if !request.url.starts_with("https://software.download.prss.microsoft.com/") {
+        return ResultPayload { code: 1, out: "Only the official Microsoft download host is allowed.".into(), message: "Invalid download source".into() };
+    }
+    let profile = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into());
+    let destination = Path::new(&profile).join(format!("Desktop\\Windows11_{}_en-us.iso", edition));
+    let url = request.url.replace('\'', "''");
+    let output = destination.to_string_lossy().replace('\'', "''");
+    let script = format!("$ErrorActionPreference='Stop';Write-Output 'Downloading official Windows 11 ISO...';Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing;Write-Output 'Download completed.'", url, output);
+    let mut result = powershell_stream(&script, &app);
+    if result.code == 0 { result.message = format!("Windows 11 {} ISO downloaded to {}", edition, destination.display()); }
+    result
+}
+
+#[tauri::command]
 fn win11_create(app: AppHandle, req: CreatorRequest) -> ResultPayload {
     let source = req.source_iso.replace('"', "");
     let output = req.output_iso.replace('"', "");
     let work = req.work_dir.replace('"', "");
+    let edition_id = match req.edition.as_str() {
+        "Home" => "Core",
+        "Enterprise" => "Enterprise",
+        _ => "Professional",
+    };
     let remove_bloat = if req.remove_bloat { "$true" } else { "$false" };
     let privacy = if req.privacy { "$true" } else { "$false" };
     let disable_bitlocker = if req.disable_bitlocker {
@@ -426,6 +460,16 @@ New-Item -ItemType Directory -Force -Path $mount,$staging | Out-Null
 robocopy.exe "$sourceRoot" "$staging" /E /COPY:DT /R:2 /W:1 /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -gt 7) {{ throw "Could not copy the mounted ISO contents. robocopy exit code: $LASTEXITCODE" }}
 attrib.exe -R "$staging\*" /S /D | Out-Null
+$editionId = '{edition_id}'
+@"
+[EditionID]
+$editionId
+[Channel]
+Retail
+[VL]
+0
+"@ | Set-Content "$staging\sources\ei.cfg" -Encoding ASCII -Force
+Write-Output "Pinned setup edition: $editionId"
 $image = "$staging\\sources\\install.wim"
 if (-not (Test-Path $image)) {{ $image = "$staging\\sources\\install.esd" }}
 if (-not (Test-Path $image)) {{ throw 'Neither sources\\install.wim nor sources\\install.esd was found in the selected ISO.' }}
@@ -517,6 +561,7 @@ fn main() {
             window_close,
             creator_defaults,
             pick_iso,
+            download_iso,
             win11_create
         ])
         .run(tauri::generate_context!())

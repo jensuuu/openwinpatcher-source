@@ -35,5 +35,6 @@ export function installTauriBridge() {
       },
     creatorDefaults: () => invoke("creator_defaults"),
     pickIso: () => invoke("pick_iso"),
+      downloadIso: (request) => invoke("download_iso", { request }),
   };
 }

@@ -6,5 +6,10 @@ export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   build: { outDir: "dist", emptyOutDir: true },
-  server: { host: "127.0.0.1", port: 5173 },
+  server: {
+    host: "localhost",
+    port: 1420,
+    strictPort: true,
+    watch: { ignored: ["**/src-tauri/**", "**/target/**"] },
+  },
 });

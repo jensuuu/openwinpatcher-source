@@ -1,5 +1,5 @@
 ﻿import React, { memo } from "react";
-import { Package, Wrench, Settings, Bug, RefreshCw, Minus, Square, X, Check } from "lucide-react";
+import { Package, Wrench, Settings, Bug, RefreshCw, Disc3, Minus, Square, X, Check } from "lucide-react";
 import { cx } from "./ui.jsx";
 import logo from "../assets/logo.svg";
 
@@ -8,6 +8,7 @@ export const TABS = [
   ["tweaks", Wrench, "Tweaks"],
   ["config", Settings, "Config"],
   ["updates", RefreshCw, "Updates"],
+  ["creator", Disc3, "Win11 Creator"],
   ["report", Bug, "Report"],
 ];
 

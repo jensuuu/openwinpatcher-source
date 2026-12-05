@@ -25,6 +25,15 @@ export function installTauriBridge() {
     onProgress: () => () => {},
     termAppend: () => {},
     termClear: () => {},
-    win11Create: (args) => invoke("win11_create", args),
+    win11Create: (req) => invoke("win11_create", { req }),
+      onWin11Progress: (callback) => {
+        const listen = window.__TAURI__?.event?.listen;
+        if (!listen) return () => {};
+        let unlisten;
+        listen("win11-progress", (event) => callback(event.payload)).then((cleanup) => { unlisten = cleanup; });
+        return () => { if (unlisten) unlisten(); };
+      },
+    creatorDefaults: () => invoke("creator_defaults"),
+    pickIso: () => invoke("pick_iso"),
   };
 }

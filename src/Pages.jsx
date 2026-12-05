@@ -1,7 +1,7 @@
 ﻿import React, { useCallback, useEffect, useState } from "react";
 import { TWEAKS, FEATURES, PREFS, FIXES, PANELS, UPDATES } from "./tweaks/tweaks.js";
 import {
-  Btn, Checkbox, Grid, H1, H2, List, Note, Row, RowText, Scroll, Switch, Tile, Toolbar,
+  Btn, Checkbox, Grid, H1, H2, List, Note, Row, RowText, Scroll, Switch, Tile, Toolbar, textField,
 } from "./components/ui.jsx";
 
 import { ProgressPanel } from "./components/Shell.jsx";
@@ -254,6 +254,134 @@ export function Config({ run }) {
           </Tile>
         ))}
       </Grid>
+    </Scroll>
+  );
+}
+
+const CREATOR_OPTIONS = [
+  ["removeBloat", "Remove inbox bloat apps", "Clipchamp, Teams, Dev Home, Bing apps, Solitaire and similar provisioned apps."],
+  ["privacy", "Apply privacy defaults", "Disable telemetry policies, cloud suggestions and consumer experience policies."],
+  ["disableBitlocker", "Disable automatic BitLocker", "Prevents automatic device encryption during setup."],
+  ["removeOnedrive", "Remove OneDrive setup", "Removes OneDriveSetup.exe from the offline image."],
+  ["localAccount", "Enable local account setup", "Adds the OOBE local-account bypass policy to the staged image."],
+  ["bypassRequirements", "Bypass Windows 11 requirements", "Adds LabConfig bypass entries for TPM, Secure Boot, RAM, CPU and storage checks."],
+];
+
+export function Win11Creator() {
+  const [sourceIso, setSourceIso] = useState("");
+  const [outputIso, setOutputIso] = useState("");
+  const [workDir, setWorkDir] = useState("");
+  const [status, setStatus] = useState("Ready");
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [progressLine, setProgressLine] = useState("Ready to build");
+  const [options, setOptions] = useState({
+    removeBloat: true,
+    privacy: true,
+    disableBitlocker: true,
+    removeOnedrive: true,
+    localAccount: true,
+    bypassRequirements: false,
+  });
+
+  useEffect(() => {
+    window.api?.creatorDefaults?.().then((defaults) => {
+      setWorkDir(defaults?.workDir || "");
+      setOutputIso(defaults?.outputIso || "");
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const cleanup = window.api?.onWin11Progress?.((event) => {
+      const value = Number(event?.progress);
+      if (Number.isFinite(value)) setProgress(Math.max(0, Math.min(100, value)));
+      if (event?.line) setProgressLine(event.line);
+    });
+    return () => cleanup?.();
+  }, []);
+
+  const toggle = (id) => setOptions((current) => ({ ...current, [id]: !current[id] }));
+
+  const build = async () => {
+    if (!sourceIso || !outputIso || !workDir) {
+      setStatus("Source ISO, working folder, and output ISO are required.");
+      return;
+    }
+    setRunning(true);
+    setProgress(0);
+    setProgressLine("Starting Windows 11 ISO build");
+    setStatus("Mounting and servicing Windows image…");
+    try {
+      const result = await window.api.win11Create({
+        sourceIso,
+        outputIso,
+        workDir,
+        preset: "winutil",
+        ...options,
+      });
+      setProgress(100);
+      setProgressLine("ISO export completed");
+      const details = result?.out?.trim();
+      setStatus(details ? `${result?.message || "ISO build failed"}: ${details.slice(-500)}` : (result?.message || "ISO created."));
+    } catch (error) {
+      setStatus(error?.message || String(error));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const chooseIso = async () => {
+    try {
+      setSourceIso(await window.api.pickIso());
+      setStatus("ISO selected. Ready to modify.");
+    } catch (error) {
+      if (!String(error?.message || error).toLowerCase().includes("cancel")) {
+        setStatus(error?.message || String(error));
+      }
+    }
+  };
+
+  return (
+    <Scroll>
+      <H1 aside="WinUtil-style offline servicing">Win11 Creator</H1>
+      <Note>Use an official Windows 11 ISO. The source is copied to a fresh staging directory, serviced offline with DISM, and exported as a new bootable ISO.</Note>
+      <div className="mb-4 rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-[13px] text-muted">
+        <b className="text-danger-strong">Administrator rights required.</b> Keep at least 25 GB free for the source, staging files, mounted image, and output ISO. This is for clean installs, not in-place upgrades.
+      </div>
+      <H2>1. Select ISO</H2>
+      <div className="max-w-[780px] rounded-xl border border-line bg-panel p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <Btn onClick={chooseIso}>Browse for official Windows 11 ISO</Btn>
+          <span className="min-w-0 flex-1 truncate text-sm text-muted">{sourceIso || "No ISO selected"}</span>
+        </div>
+        <div className="mt-3 grid gap-1 text-xs text-muted">
+          <span>Working directory: {workDir || "Detecting Desktop…"}</span>
+          <span>Output ISO: {outputIso || "Detecting Desktop…"}</span>
+        </div>
+      </div>
+      <H2>2. Offline tweaks</H2>
+      <div className="grid max-w-[780px] gap-2">
+        {CREATOR_OPTIONS.map(([id, title, description]) => (
+          <Row key={id}>
+            <Checkbox checked={options[id]} onChange={() => toggle(id)} />
+            <RowText title={title} desc={description} />
+          </Row>
+        ))}
+      </div>
+      <div className="mt-5 max-w-[780px] rounded-xl border border-line bg-panel p-4" aria-live="polite">
+        <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+          <span className="truncate text-muted">{progressLine}</span>
+          <span className="font-semibold tabular-nums text-text">{progress}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-panel-3" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}>
+          <div className="h-full rounded-full bg-accent-strong transition-[width] duration-300" style={{ width: `${progress}%` }} />
+        </div>
+        <div className="mt-2 text-xs text-faint">PowerShell output is streamed while the ISO is being created.</div>
+      </div>
+      <div className="mt-5 flex items-center gap-3">
+        <Btn variant="primary" disabled={running} onClick={build}>{running ? "Building ISO…" : "Run modification and export ISO"}</Btn>
+        <span className="text-sm text-muted">{status}</span>
+      </div>
     </Scroll>
   );
 }

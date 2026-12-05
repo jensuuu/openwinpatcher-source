@@ -9,7 +9,7 @@ import { Search, X } from "lucide-react";
 
 import { APPS, CATEGORIES } from "./tweaks/apps.js";
 import Report from "./Report.jsx";
-import { Tweaks, Config, Updates } from "./Pages.jsx";
+import { Tweaks, Config, Updates, Win11Creator } from "./Pages.jsx";
 
 import {
   AppTile,
@@ -2132,6 +2132,12 @@ export default function App() {
             <Updates
               run={runPs}
             />
+          </Main>
+        )}
+
+        {tab === "creator" && (
+          <Main>
+            <Win11Creator run={runPs} />
           </Main>
         )}
 

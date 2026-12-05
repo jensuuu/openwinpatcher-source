@@ -6,3 +6,4 @@ out/
 yarn.lock
 package-lock.json.bak
 src-tauri/target
+src-tauri/target-*

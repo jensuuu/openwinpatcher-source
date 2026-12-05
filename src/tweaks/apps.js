@@ -39,6 +39,7 @@ Amazon Corretto 25 (LTS)|Amazon.Corretto.25.JDK|f
 Amazon Corretto 8 (LTS)|Amazon.Corretto.8.JDK|f|corretto8jdk
 Bruno|Bruno.Bruno|f|bruno
 ChatGPT Desktop|OpenAI.ChatGPT
+OSCDIMG Tool|Microsoft.OSCDIMG
 Claude Code|Anthropic.ClaudeCode
 Claude Desktop|Anthropic.Claude
 CMake|Kitware.CMake|f|cmake
@@ -90,6 +91,7 @@ PDFsam Basic|PDFsam.PDFsam|f|pdfsam
 QOwnNotes|pbek.QOwnNotes|f|qownnotes
 Simplenote|Automattic.Simplenote|f|simplenote
 Sumatra PDF|SumatraPDF.SumatraPDF|f|sumatrapdf
+DigiDoc4|RIA.DigiDoc4|f|digidoc4
 Xournal++|Xournal++.Xournal++|f|xournalplusplus`,
 };
 

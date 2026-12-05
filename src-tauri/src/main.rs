@@ -1,7 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
-use std::{path::Path, process::Command};
+use std::{io::{BufRead, BufReader, Read}, path::Path, process::{Command, Stdio}};
+use tauri::{AppHandle, Emitter};
 
 fn hidden_command(program: &str) -> Command {
     let mut command = Command::new(program);
@@ -26,7 +27,18 @@ struct CreatorRequest {
     source_iso: String,
     output_iso: String,
     work_dir: String,
-    preset: String,
+    #[serde(default)]
+    remove_bloat: bool,
+    #[serde(default)]
+    privacy: bool,
+    #[serde(default)]
+    disable_bitlocker: bool,
+    #[serde(default)]
+    remove_onedrive: bool,
+    #[serde(default)]
+    local_account: bool,
+    #[serde(default)]
+    bypass_requirements: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -60,7 +72,9 @@ fn resolve_program(program: &str) -> Option<String> {
 }
 
 fn run_program(program: &str, args: &[&str]) -> bool {
-    let Some(program) = resolve_program(program) else { return false };
+    let Some(program) = resolve_program(program) else {
+        return false;
+    };
     hidden_command(&program)
         .args(args)
         .status()
@@ -96,6 +110,35 @@ fn powershell(script: &str) -> ResultPayload {
     }
 }
 
+fn powershell_stream(script: &str, app: &AppHandle) -> ResultPayload {
+    let child = hidden_command("powershell.exe")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &format!("& {{ {} }} 2>&1", script)])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else {
+        return ResultPayload { code: 1, out: "Could not start PowerShell".into(), message: "Could not start PowerShell".into() };
+    };
+    let mut output = String::new();
+    if let Some(stdout) = child.stdout.take() {
+        for line in BufReader::new(stdout).lines().flatten() {
+            let progress = line.split_whitespace().find_map(|token| {
+                token.trim_end_matches('%').parse::<u8>().ok().filter(|value| *value <= 100)
+            });
+            let _ = app.emit("win11-progress", serde_json::json!({ "line": line, "progress": progress }));
+            output.push_str(&line);
+            output.push('\n');
+        }
+    }
+    if let Some(mut stderr) = child.stderr.take() {
+        let mut errors = String::new();
+        let _ = stderr.read_to_string(&mut errors);
+        output.push_str(&errors);
+    }
+    let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(1);
+    ResultPayload { code, out: output, message: "PowerShell completed".into() }
+}
+
 #[tauri::command]
 fn run_powershell(script: String) -> ResultPayload {
     powershell(&script)
@@ -103,7 +146,13 @@ fn run_powershell(script: String) -> ResultPayload {
 
 #[tauri::command]
 fn package_manager_status() -> serde_json::Value {
-    let winget = resolve_program("winget.exe").is_some_and(|path| hidden_command(&path).arg("--version").output().map(|output| output.status.success()).unwrap_or(false));
+    let winget = resolve_program("winget.exe").is_some_and(|path| {
+        hidden_command(&path)
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    });
     serde_json::json!({ "winget": winget, "choco": Path::new("C:\\ProgramData\\chocolatey\\bin\\choco.exe").exists() })
 }
 
@@ -171,20 +220,53 @@ fn installed_apps(apps: Vec<AppRef>) -> Vec<String> {
     let choco = resolve_program("C:\\ProgramData\\chocolatey\\bin\\choco.exe");
     apps.into_iter()
         .filter_map(|app| {
-            let winget_match = winget.as_ref().and_then(|path| {
-                let output = hidden_command(path)
-                    .args(["list", "--id", &app.id, "--exact", "--accept-source-agreements", "--disable-interactivity"])
-                    .output()
-                    .ok()?;
-                let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)).to_lowercase();
-                Some(output.status.success() && text.contains(&app.id.to_lowercase()) && !text.contains("no installed package found"))
-            }).unwrap_or(false);
-            let choco_match = !winget_match && choco.as_ref().and_then(|path| {
-                let package = app.choco.as_deref()?;
-                let output = hidden_command(path).args(["list", "--local-only", "--exact", package, "-r"]).output().ok()?;
-                Some(output.status.success() && !String::from_utf8_lossy(&output.stdout).trim().is_empty())
-            }).unwrap_or(false);
-            if winget_match || choco_match { Some(app.id) } else { None }
+            let winget_match = winget
+                .as_ref()
+                .and_then(|path| {
+                    let output = hidden_command(path)
+                        .args([
+                            "list",
+                            "--id",
+                            &app.id,
+                            "--exact",
+                            "--accept-source-agreements",
+                            "--disable-interactivity",
+                        ])
+                        .output()
+                        .ok()?;
+                    let text = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&output.stdout),
+                        String::from_utf8_lossy(&output.stderr)
+                    )
+                    .to_lowercase();
+                    Some(
+                        output.status.success()
+                            && text.contains(&app.id.to_lowercase())
+                            && !text.contains("no installed package found"),
+                    )
+                })
+                .unwrap_or(false);
+            let choco_match = !winget_match
+                && choco
+                    .as_ref()
+                    .and_then(|path| {
+                        let package = app.choco.as_deref()?;
+                        let output = hidden_command(path)
+                            .args(["list", "--local-only", "--exact", package, "-r"])
+                            .output()
+                            .ok()?;
+                        Some(
+                            output.status.success()
+                                && !String::from_utf8_lossy(&output.stdout).trim().is_empty(),
+                        )
+                    })
+                    .unwrap_or(false);
+            if winget_match || choco_match {
+                Some(app.id)
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -220,38 +302,160 @@ fn window_close(window: tauri::Window) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn win11_create(req: CreatorRequest) -> ResultPayload {
+fn creator_defaults() -> serde_json::Value {
+    let desktop = std::env::var("USERPROFILE")
+        .map(|profile| Path::new(&profile).join("Desktop"))
+        .unwrap_or_else(|_| Path::new(".").to_path_buf());
+    let work = desktop.join("OpenWinPatcher\\Win11ISO_Work");
+    let output = desktop.join("Win11_Modified.iso");
+    serde_json::json!({
+        "workDir": work.to_string_lossy(),
+        "outputIso": output.to_string_lossy()
+    })
+}
+
+#[tauri::command]
+fn pick_iso() -> Result<String, String> {
+    let script = r#"Add-Type -AssemblyName System.Windows.Forms; $dialog = New-Object System.Windows.Forms.OpenFileDialog; $dialog.Filter = 'Windows 11 ISO (*.iso)|*.iso|All files (*.*)|*.*'; $dialog.Title = 'Select an official Windows 11 ISO'; if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dialog.FileName }"#;
+    let output = hidden_command("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-STA",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ])
+        .output()
+        .map_err(|error| error.to_string())?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if path.is_empty() {
+        Err("ISO selection was cancelled.".into())
+    } else {
+        Ok(path)
+    }
+}
+
+#[tauri::command]
+fn win11_create(app: AppHandle, req: CreatorRequest) -> ResultPayload {
     let source = req.source_iso.replace('"', "");
     let output = req.output_iso.replace('"', "");
     let work = req.work_dir.replace('"', "");
-    let preset = match req.preset.as_str() {
-        "minimal" => "minimal",
-        "clean" => "clean",
-        _ => "balanced",
+    let remove_bloat = if req.remove_bloat { "$true" } else { "$false" };
+    let privacy = if req.privacy { "$true" } else { "$false" };
+    let disable_bitlocker = if req.disable_bitlocker {
+        "$true"
+    } else {
+        "$false"
+    };
+    let remove_onedrive = if req.remove_onedrive {
+        "$true"
+    } else {
+        "$false"
+    };
+    let local_account = if req.local_account { "$true" } else { "$false" };
+    let bypass_requirements = if req.bypass_requirements {
+        "$true"
+    } else {
+        "$false"
     };
     let script = format!(
         r#"
 $ErrorActionPreference = 'Stop'
-$iso = Mount-DiskImage -ImagePath '{source}' -PassThru
-$drive = ($iso | Get-Volume).DriveLetter + ':'
+Write-Output 'Windows 11 ISO modification started.'
+$sourcePath = (Resolve-Path -LiteralPath '{source}').Path
+if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {{ throw "ISO not found: $sourcePath" }}
+Write-Output "Source ISO: $sourcePath"
+$iso = Mount-DiskImage -ImagePath $sourcePath -StorageType ISO -PassThru
+$sourceRoot = $null
+for ($attempt = 0; $attempt -lt 40 -and -not $sourceRoot; $attempt++) {{
+  Start-Sleep -Milliseconds 500
+  $candidates = @()
+  $candidates += @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=5" -ErrorAction SilentlyContinue | ForEach-Object DeviceID)
+  $candidates += @(Get-CimInstance Win32_Volume -Filter "DriveType=5" -ErrorAction SilentlyContinue | ForEach-Object Name)
+  $candidates += @(Get-Volume -ErrorAction SilentlyContinue | Where-Object DriveType -eq 'CD-ROM' | ForEach-Object {{ if ($_.DriveLetter) {{ "$($_.DriveLetter):\\" }} elseif ($_.Path) {{ $_.Path }} }})
+  foreach ($candidate in ($candidates | Where-Object {{ $_ }} | Select-Object -Unique)) {{
+    if ((Test-Path -LiteralPath (Join-Path $candidate 'sources\install.wim')) -or (Test-Path -LiteralPath (Join-Path $candidate 'sources\install.esd'))) {{
+      $sourceRoot = $candidate
+      break
+    }}
+  }}
+}}
+if (-not $sourceRoot) {{ throw 'Windows mounted the ISO but no accessible Windows installation volume was found. Check that the ISO is valid and that the Windows Virtual Disk service is running.' }}
+Write-Output "Mounted ISO source at $sourceRoot"
 $mount = '{work}\\mount'; $staging = '{work}\\staging'
 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $mount,$staging
 New-Item -ItemType Directory -Force -Path $mount,$staging | Out-Null
-Copy-Item "$drive\\*" $staging -Recurse -Force
+robocopy.exe "$sourceRoot" "$staging" /E /COPY:DT /R:2 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+if ($LASTEXITCODE -gt 7) {{ throw "Could not copy the mounted ISO contents. robocopy exit code: $LASTEXITCODE" }}
+attrib.exe -R "$staging\*" /S /D | Out-Null
+$image = "$staging\\sources\\install.wim"
+if (-not (Test-Path $image)) {{ $image = "$staging\\sources\\install.esd" }}
+if (-not (Test-Path $image)) {{ throw 'Neither sources\\install.wim nor sources\\install.esd was found in the selected ISO.' }}
 $wim = "$staging\\sources\\install.wim"
-$index = (Get-WindowsImage -ImagePath $wim | Select-Object -First 1).ImageIndex
-Mount-WindowsImage -ImagePath $wim -Index $index -Path $mount
-$remove = @('Microsoft.BingNews','Microsoft.BingWeather','Microsoft.GamingApp','Microsoft.GetHelp','Microsoft.Getstarted','Microsoft.MicrosoftOfficeHub','Microsoft.MicrosoftSolitaireCollection','Microsoft.People','Microsoft.Todos','Microsoft.WindowsFeedbackHub','Microsoft.Xbox.TCUI','Microsoft.XboxGamingOverlay','Microsoft.XboxIdentityProvider','Microsoft.XboxSpeechToTextOverlay','Microsoft.ZuneMusic','Microsoft.ZuneVideo')
-if ('{preset}' -eq 'minimal') {{ $remove = $remove[0..7] }}
-foreach ($name in $remove) {{ Get-AppxProvisionedPackage -Path $mount | Where-Object DisplayName -eq $name | Remove-AppxProvisionedPackage -Path $mount -ErrorAction SilentlyContinue | Out-Null }}
-if ('{preset}' -eq 'clean') {{ dism /Image:$mount /Disable-Feature /FeatureName:Internet-Explorer-Optional-amd64 /NoRestart | Out-Null }}
-Dismount-WindowsImage -Path $mount -Save
-Dismount-DiskImage -ImagePath '{source}'
-if (-not (Get-Command oscdimg.exe -ErrorAction SilentlyContinue)) {{ throw 'oscdimg.exe was not found. Install the Windows ADK Deployment Tools.' }}
-oscdimg.exe -m -o -u2 -udfver102 "$staging\\" '{output}'
+if ($image -like '*.esd') {{
+  Write-Output 'Converting install.esd to a writable install.wim.'
+  Export-WindowsImage -SourceImagePath $image -SourceIndex 1 -DestinationImagePath $wim -CheckIntegrity | Out-Null
+}}
+if ((Get-Item -LiteralPath $wim).IsReadOnly) {{ Set-ItemProperty -LiteralPath $wim -Name IsReadOnly -Value $false }}
+$setup = Join-Path $staging 'sources\\$OEM$\\$$\\Setup\\Scripts'
+New-Item -ItemType Directory -Force -Path $setup | Out-Null
+$postInstall = @'
+$ErrorActionPreference = 'Continue'
+$packages = @('Clipchamp.Clipchamp','Microsoft.BingNews','Microsoft.BingSearch','Microsoft.BingWeather','Microsoft.GetHelp','Microsoft.MicrosoftOfficeHub','Microsoft.MicrosoftSolitaireCollection','Microsoft.MicrosoftStickyNotes','Microsoft.OutlookForWindows','Microsoft.PowerAutomateDesktop','Microsoft.Todos','Microsoft.Windows.DevHome','Microsoft.WindowsFeedbackHub','Microsoft.WindowsSoundRecorder','Microsoft.ZuneMusic','MicrosoftCorporationII.QuickAssist','MSTeams')
+if ({remove_bloat}) {{ foreach ($package in $packages) {{ Get-AppxProvisionedPackage -Online | Where-Object DisplayName -like "*$package*" | ForEach-Object {{ Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction SilentlyContinue | Out-Null }} }} }}
+if ({privacy}) {{ New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Force | Out-Null; New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' -Name AllowTelemetry -PropertyType DWord -Value 0 -Force | Out-Null; New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Force | Out-Null; New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' -Name DisableWindowsConsumerFeatures -PropertyType DWord -Value 1 -Force | Out-Null }}
+if ({disable_bitlocker}) {{ New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\FVE' -Force | Out-Null; New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\FVE' -Name EnableBDEWithNoTPM -PropertyType DWord -Value 0 -Force | Out-Null }}
+if ({remove_onedrive}) {{ Start-Process "$env:SystemRoot\System32\OneDriveSetup.exe" '/uninstall' -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue; Remove-Item "$env:SystemRoot\System32\OneDriveSetup.exe","$env:SystemRoot\SysWOW64\OneDriveSetup.exe" -Force -ErrorAction SilentlyContinue }}
+'@
+Set-Content (Join-Path $setup 'WinUtil-PostInstall.ps1') $postInstall -Encoding UTF8
+Write-Output 'OWP post-install customization script staged.'
+if ({bypass_requirements}) {{
+  Write-Output 'Adding Windows 11 setup requirement bypass script.'
+}}
+$setupLines = @('@echo off')
+if ({bypass_requirements}) {{ $setupLines += 'reg add HKLM\\SYSTEM\\Setup\\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f','reg add HKLM\\SYSTEM\\Setup\\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f','reg add HKLM\\SYSTEM\\Setup\\LabConfig /v BypassCPUCheck /t REG_DWORD /d 1 /f','reg add HKLM\\SYSTEM\\Setup\\LabConfig /v BypassRAMCheck /t REG_DWORD /d 1 /f','reg add HKLM\\SYSTEM\\Setup\\LabConfig /v BypassStorageCheck /t REG_DWORD /d 1 /f' }}
+$setupLines += 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%WINDIR%\\Setup\\Scripts\\WinUtil-PostInstall.ps1"'
+Set-Content (Join-Path $setup 'SetupComplete.cmd') $setupLines -Encoding ASCII
+if ({local_account}) {{
+  Write-Output 'Adding local-account OOBE defaults.'
+  @'
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend"><settings pass="oobeSystem"><component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" language="neutral" versionScope="nonSxS"><OOBE><HideOnlineAccountScreens>true</HideOnlineAccountScreens><HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE></OOBE></component></settings></unattend>
+'@ | Set-Content (Join-Path $staging 'autounattend.xml') -Encoding UTF8
+}}
+Dismount-DiskImage -ImagePath $sourcePath
+$oscdimgPath = $null
+$command = Get-Command oscdimg.exe -ErrorAction SilentlyContinue
+if ($command) {{ $oscdimgPath = $command.Source }}
+$oscdimgCandidates = @(
+  "$env:ProgramFiles(x86)\\Windows Kits\\10\\Assessment and Deployment Kit\\Deployment Tools\\amd64\\Oscdimg\\oscdimg.exe",
+  "$env:ProgramFiles(x86)\\Windows Kits\\10\\Assessment and Deployment Kit\\Deployment Tools\\x86\\Oscdimg\\oscdimg.exe",
+  "$env:ProgramFiles\\Windows Kits\\10\\Assessment and Deployment Kit\\Deployment Tools\\amd64\\Oscdimg\\oscdimg.exe",
+  "$env:ProgramFiles\\Windows Kits\\10\\Assessment and Deployment Kit\\Deployment Tools\\x86\\Oscdimg\\oscdimg.exe"
+)
+if (-not $oscdimgPath) {{ $oscdimgPath = $oscdimgCandidates | Where-Object {{ Test-Path -LiteralPath $_ }} | Select-Object -First 1 }}
+if (-not $oscdimgPath) {{
+  $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+  if ($winget) {{
+    Write-Output 'oscdimg.exe not found; installing Microsoft.OSCDIMG through WinGet.'
+    & $winget.Source install --exact --id Microsoft.OSCDIMG --silent --accept-source-agreements --accept-package-agreements | ForEach-Object {{ Write-Output $_ }}
+    $command = Get-Command oscdimg.exe -ErrorAction SilentlyContinue
+    if ($command) {{ $oscdimgPath = $command.Source }}
+    if (-not $oscdimgPath) {{ $oscdimgPath = $oscdimgCandidates | Where-Object {{ Test-Path -LiteralPath $_ }} | Select-Object -First 1 }}
+  }}
+}}
+if (-not $oscdimgPath) {{ throw 'oscdimg.exe is required to export a bootable ISO. Install the Windows ADK Deployment Tools or Microsoft.OSCDIMG with WinGet, then retry.' }}
+Write-Output "Using oscdimg: $oscdimgPath"
+$outputPath = [IO.Path]::GetFullPath('{output}')
+$outputParent = Split-Path -Parent $outputPath
+if ($outputParent) {{ New-Item -ItemType Directory -Force -Path $outputParent | Out-Null }}
+& $oscdimgPath -m -o -u2 -udfver102 "$staging\\" $outputPath
+if ($LASTEXITCODE -ne 0) {{ throw "oscdimg failed with exit code $LASTEXITCODE." }}
+Write-Output 'OWP ISO export completed.'
 "#
     );
-    let mut result = powershell(&script);
+    let mut result = powershell_stream(&script, &app);
     result.message = if result.code == 0 {
         "Debloated Windows 11 ISO created".into()
     } else {
@@ -274,6 +478,8 @@ fn main() {
             window_minimize,
             window_toggle_maximize,
             window_close,
+            creator_defaults,
+            pick_iso,
             win11_create
         ])
         .run(tauri::generate_context!())
